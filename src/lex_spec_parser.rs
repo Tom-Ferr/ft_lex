@@ -58,6 +58,7 @@ pub struct LexSpecParser{
     rules: Vec<(String,String)>,
     auxiliary_definitions: String,
     mode: Modes,
+    bad_charater: bool,
 }
 
 //static Functions
@@ -75,6 +76,7 @@ impl LexSpecParser{
             rules: vec!(),
             auxiliary_definitions: String::new(),
             mode: Modes::DefineMode,
+            bad_charater: false,
         }
     }
 }
@@ -92,10 +94,10 @@ impl LexSpecParser{
     pub fn read(&mut self, target: &str) {
         for (index, char) in target.chars().enumerate() {
             match Delimiters::from(char) {
-                Delimiters::SectionDelimiter => self.percent_handler(index),
-                Delimiters::CodeBlockDelimiter => {if self.code_block_handler(){break ;}},
-                Delimiters::CodeBlockClosingDelimiter => {if self.close_code_block_handler() {break ;}},
-                Delimiters::WordDelimiter => self.word_handler(char),
+                Delimiters::SectionDelimiter => {self.percent_handler(index)},
+                Delimiters::CodeBlockDelimiter => {if self.code_block_handler(index) == None{break ;}},
+                Delimiters::CodeBlockClosingDelimiter => {if self.close_code_block_handler(index) == None{break ;}},
+                Delimiters::WordDelimiter => {self.word_handler(index, char)},
                 Delimiters::WhiteSpace => self.white_space_handler(index),
                 Delimiters::LineBreak => {},
             }
@@ -117,6 +119,14 @@ impl LexSpecParser {
 
     fn set_percent(&mut self){
         self.percent = true;
+    }
+
+    fn set_bad_charater(&mut self){
+        self.bad_charater = true;
+    }
+
+    fn unset_bad_charater(&mut self){
+        self.bad_charater = false;
     }
 
     fn set_copy_mode(&mut self){
@@ -147,41 +157,44 @@ impl LexSpecParser {
         self.lines += 1;
     }
 
-    fn percent_handler(&mut self, index: usize){
+    fn percent_handler(&mut self, index: usize) {
         if self.section == Section::Definitions
         {
             if index == 0 {
                 self.set_percent();
-                return;
+                return ;
             }
             match self.mode{
-                Modes::DefineMode => {if self.percent {self.next_section(); return;} self.word.push('%')},
-                Modes::CopyMode => {self.auxiliary_definitions.push('%')}
+                Modes::DefineMode => {if self.percent {self.next_section(); self.unset_percent(); return ;}},
+                Modes::CopyMode => {}
             }
+            self.word_handler(index,'%');
             self.unset_percent();
         }
     }
 
-    fn code_block_handler(&mut self) -> bool {
+    fn code_block_handler(&mut self, index: usize) -> Option<()> {
         if self.section == Section::Definitions
         {
             match self.mode{
-                Modes::DefineMode => {if self.percent {self.set_code_block(); return true;} self.word.push('{')}
-                Modes::CopyMode => {self.auxiliary_definitions.push('{')}
+                Modes::DefineMode => {if self.percent {self.set_code_block(); return None;}}
+                Modes::CopyMode => {}
             }
+            self.word_handler(index,'{');
         }
-        false
+        Some(())
     }
 
-    fn close_code_block_handler(&mut self) -> bool {
+    fn close_code_block_handler(&mut self, index: usize) -> Option<()> {
         if self.section == Section::Definitions
         {
             match self.mode{
-                Modes::DefineMode => self.word.push('}'),
-                Modes::CopyMode => {if self.percent {self.unset_code_block(); return true;} self.auxiliary_definitions.push('}')}
+                Modes::DefineMode => {},
+                Modes::CopyMode => {if self.percent {self.unset_code_block(); return None;}}
             }
+            self.word_handler(index,'}');
         }
-        false
+        Some(())
     }
 
     fn is_defining_word(&self) -> bool{
@@ -192,10 +205,26 @@ impl LexSpecParser {
         self.mode == Modes::CopyMode
     }
 
-    fn word_handler(&mut self, c: char){
+    fn word_handler(&mut self, index:usize, c: char) {
         if self.is_copy_mode() {
+            if self.percent {
+                self.auxiliary_definitions.push('%');
+            }
             self.auxiliary_definitions.push(c);
             return;
+        }
+        if self.definitions[0].is_empty() {
+
+            if index == 0 && (c.is_ascii_alphabetic() == false && c != '_') {
+                eprintln!("{}:{}: bad character: {}", self.source, self.lines, c);
+                self.set_bad_charater();
+                return ;
+            }
+            else if c.is_ascii_alphanumeric() == false && c != '_' {
+                eprintln!("{}:{}: bad character: {}", self.source, self.lines, c);
+                self.set_bad_charater();
+                return ;
+            }
         }
         for entry in &self.definitions {
             if entry.is_empty() {
@@ -228,7 +257,14 @@ impl LexSpecParser {
             }
             return ;
         }
+        
         let [key, mut value] = std::mem::take(&mut self.definitions);
+
+        if self.bad_charater {
+            self.unset_bad_charater();
+            self.word.clear();
+            return ;
+        }
 
         if key.is_empty(){
             if self.word.is_empty(){
