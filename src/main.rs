@@ -13,7 +13,6 @@ fn read_stdin() -> io::Result<String>{
     let stdin = io::stdin();
     let mut parser: LexSpecParser = LexSpecParser::new("<stdin>".to_string());
     while stdin.read_line(&mut line)? > 0{
-        buffer.push_str(&line);
         parser.read(&line);
         if line.contains('\n') == false
             {break;}
@@ -26,6 +25,7 @@ fn read_stdin() -> io::Result<String>{
             "",
         ))
     }
+    print!("{}",parser.get_aux_def());
     Ok(buffer)
 }
 
