@@ -1,37 +1,10 @@
 mod lex_spec_parser;
+mod lex_io;
 
 use std::env;
-use std::io::{self, Read};
-use std::fs::File;
 use std::process;
-
-use lex_spec_parser::{LexSpecParser, Section};
-
-fn read_stdin() -> io::Result<String>{
-    let mut buffer = String::new();
-    let mut line = String::new();
-    let stdin = io::stdin();
-    let mut parser: LexSpecParser = LexSpecParser::new("<stdin>".to_string());
-    while stdin.read_line(&mut line)? > 0{
-        parser.read(&line);
-        if line.contains('\n') == false
-            {break;}
-        line.clear();
-    }
-    if parser.get_section() == Section::Definitions {
-        return parser.throw_error("premature EOF");
-    }
-    print!("{}",parser.get_aux_def());
-    Ok(buffer)
-}
-
-fn read_file(target: &String) -> io::Result<String> {
-    let mut f = File::open(target)?;
-    let mut data = String::new();
-    f.read_to_string(&mut data)?;
-    Ok(data)
-}
-
+use std::io;
+use lex_io::{read_file, read_stdin};
 
 fn main() {
     let args: Vec<String> = env::args().skip(1).collect();
