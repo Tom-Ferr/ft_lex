@@ -19,11 +19,7 @@ fn read_stdin() -> io::Result<String>{
         line.clear();
     }
     if parser.get_section() == Section::Definitions {
-        parser.print_error("premature EOF");
-        return Err(io::Error::new(
-            io::ErrorKind::Other,
-            "",
-        ))
+        return parser.throw_error("premature EOF");
     }
     print!("{}",parser.get_aux_def());
     Ok(buffer)

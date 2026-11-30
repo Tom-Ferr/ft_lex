@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::io;
 
 #[derive(Debug, Copy, Clone, PartialEq, PartialOrd)]
 pub enum Section {
@@ -24,7 +25,8 @@ pub enum Delimiters {
     CodeBlockClosingDelimiter,
     WordDelimiter,
     WhiteSpace,
-    LineBreak
+    LineBreak,
+    TrigraphElement,
 }
 
 impl Delimiters {
@@ -35,7 +37,8 @@ impl Delimiters {
             '}' => Delimiters::CodeBlockClosingDelimiter,
             ' ' | '\t' => Delimiters::WhiteSpace,
             '\n'  => Delimiters::LineBreak,
-            _ => Delimiters::WordDelimiter
+            '?' | '=' | '/' | '\'' | '(' | ')' |'!' | '<' | '>' | '-' => Delimiters::TrigraphElement,
+            _ => Delimiters::WordDelimiter,
         }
     }
 }
@@ -44,6 +47,12 @@ impl Delimiters {
 pub enum Modes {
     CopyMode,
     DefineMode,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum YytextTypes {
+    Array,
+    Pointer,
 }
 
 pub struct LexSpecParser{
@@ -59,6 +68,8 @@ pub struct LexSpecParser{
     auxiliary_definitions: String,
     mode: Modes,
     bad_charater: bool,
+    yytext_type: Option<YytextTypes>,
+    quarantine: String,
 }
 
 //static Functions
@@ -77,6 +88,8 @@ impl LexSpecParser{
             auxiliary_definitions: String::new(),
             mode: Modes::DefineMode,
             bad_charater: false,
+            yytext_type: None,
+            quarantine: String::new(),
         }
     }
 }
@@ -91,34 +104,60 @@ impl LexSpecParser{
         self.auxiliary_definitions.clone()
     }
 
+    pub fn is_definitions_section(&self) -> bool{
+        self.section == Section::Definitions
+    }
+
     pub fn read(&mut self, target: &str) {
-        for (index, char) in target.chars().enumerate() {
-            match Delimiters::from(char) {
-                Delimiters::SectionDelimiter => {self.percent_handler(index)},
-                Delimiters::CodeBlockDelimiter => {if self.code_block_handler(index) == None{break ;}},
-                Delimiters::CodeBlockClosingDelimiter => {if self.close_code_block_handler(index) == None{break ;}},
-                Delimiters::WordDelimiter => {self.word_handler(index, char)},
-                Delimiters::WhiteSpace => self.white_space_handler(index),
-                Delimiters::LineBreak => {},
+        if self.is_definitions_section() && target.get(..6) == Some("%array") {
+            if self.yytext_type.is_none(){
+                self.set_yytext_type(YytextTypes::Array);
+            }
+            else {
+                self.print_error("conflict of definitions")
+            }
+        }
+        else if self.is_definitions_section() && target.get(..8) == Some("%pointer") {
+            if self.yytext_type.is_none(){
+                self.set_yytext_type(YytextTypes::Pointer);
+            }
+            else {
+                self.print_error("conflict of definitions")
+            }
+        }
+        else{
+
+            for (index, char) in target.chars().enumerate() {
+                match Delimiters::from(char) {
+                    Delimiters::SectionDelimiter => {self.percent_handler(index)},
+                    Delimiters::CodeBlockDelimiter => {if self.code_block_handler(index).is_none(){break ;}},
+                    Delimiters::CodeBlockClosingDelimiter => {if self.close_code_block_handler(index).is_none(){break ;}},
+                    Delimiters::WordDelimiter => {self.word_handler(index, char)},
+                    Delimiters::WhiteSpace => self.white_space_handler(index),
+                    Delimiters::LineBreak => {},
+                    Delimiters::TrigraphElement => {if let Err(_) = self.trigraph_handler(char){break ;}},
+                }
             }
         }
         self.end_line_handler();
         self.increment_line();
     }
 
-    pub fn print_error(&self, message: &str) {
-        eprintln!("{}:{}: {}", self.source, self.lines, message);
+    pub fn throw_error(&self, message: &str) -> io::Result<String>{
+        self.print_error(message);
+        Err(io::Error::new(io::ErrorKind::Other,message))
     }
 }
 
 //Private Methods
 impl LexSpecParser {
-    fn next_section(&mut self){
-        self.section.next();
-    }
 
     fn set_percent(&mut self){
         self.percent = true;
+    }
+
+    fn unset_percent(&mut self){
+        self.percent = false;
     }
 
     fn set_bad_charater(&mut self){
@@ -137,8 +176,8 @@ impl LexSpecParser {
         self.mode = Modes::DefineMode;
     }
 
-    fn unset_percent(&mut self){
-        self.percent = false;
+    fn set_yytext_type(&mut self, value: YytextTypes){
+        self.yytext_type = Some(value);
     }
 
     fn set_code_block(&mut self){
@@ -153,12 +192,30 @@ impl LexSpecParser {
         self.set_define_mode();
     }
 
+    fn is_defining_word(&self) -> bool{
+        !self.word.is_empty()
+    }
+
+    fn is_copy_mode(&self) -> bool{
+        self.mode == Modes::CopyMode
+    }
+
+    fn next_section(&mut self){
+        self.section.next();
+    }
+
     fn increment_line(&mut self){
         self.lines += 1;
     }
 
+    fn print_error(&self, message: &str) {
+        eprintln!("{}:{}: {}", self.source, self.lines, message);
+    }
+
+    /*---Handlers---*/
+
     fn percent_handler(&mut self, index: usize) {
-        if self.section == Section::Definitions
+        if self.is_definitions_section()
         {
             if index == 0 {
                 self.set_percent();
@@ -174,7 +231,7 @@ impl LexSpecParser {
     }
 
     fn code_block_handler(&mut self, index: usize) -> Option<()> {
-        if self.section == Section::Definitions
+        if self.is_definitions_section()
         {
             match self.mode{
                 Modes::DefineMode => {if self.percent {self.set_code_block(); return None;}}
@@ -186,7 +243,7 @@ impl LexSpecParser {
     }
 
     fn close_code_block_handler(&mut self, index: usize) -> Option<()> {
-        if self.section == Section::Definitions
+        if self.is_definitions_section()
         {
             match self.mode{
                 Modes::DefineMode => {},
@@ -197,31 +254,24 @@ impl LexSpecParser {
         Some(())
     }
 
-    fn is_defining_word(&self) -> bool{
-        !self.word.is_empty()
-    }
-
-    fn is_copy_mode(&self) -> bool{
-        self.mode == Modes::CopyMode
-    }
-
     fn word_handler(&mut self, index:usize, c: char) {
         if self.is_copy_mode() {
             if self.percent {
-                self.auxiliary_definitions.push('%');
+                self.word.push('%');
             }
-            self.auxiliary_definitions.push(c);
+            self.handle_quarantine();
+            self.word.push(c);
             return;
         }
         if self.definitions[0].is_empty() {
 
             if index == 0 && (c.is_ascii_alphabetic() == false && c != '_') {
-                eprintln!("{}:{}: bad character: {}", self.source, self.lines, c);
+                self.print_error(format!("bad character: {}", c).as_str());
                 self.set_bad_charater();
                 return ;
             }
             else if c.is_ascii_alphanumeric() == false && c != '_' {
-                eprintln!("{}:{}: bad character: {}", self.source, self.lines, c);
+                self.print_error(format!("bad character: {}", c).as_str());
                 self.set_bad_charater();
                 return ;
             }
@@ -237,11 +287,12 @@ impl LexSpecParser {
     fn white_space_handler(&mut self, index: usize){
         if index == 0{
             self.set_copy_mode();
-            self.auxiliary_definitions.push(' ');
+            self.word.push(' ');
             return;
         }
         if self.is_copy_mode() {
-            self.auxiliary_definitions.push(' ');
+            self.handle_quarantine();
+            self.word.push(' ');
             return;
         }
         if self.definitions[0].is_empty() && self.is_defining_word(){
@@ -251,9 +302,14 @@ impl LexSpecParser {
 
     fn end_line_handler(&mut self){
         if self.is_copy_mode() {
-            self.auxiliary_definitions.push('\n');
-            if self.code_block == false{
-                self.set_define_mode();
+            self.handle_quarantine();
+            if self.word.is_empty() == false {
+                self.word.push('\n');
+                self.auxiliary_definitions.push_str(&self.word);
+                self.word.clear();
+                if self.code_block == false{
+                    self.set_define_mode();
+                }
             }
             return ;
         }
@@ -291,6 +347,37 @@ impl LexSpecParser {
         else {
             self.name_dict.insert(key, value);
         }
+    }
+
+    fn handle_quarantine(&mut self) {
+        if self.quarantine.is_empty() == false {
+            self.word.push_str(&self.quarantine);
+            self.quarantine.clear();
+        }
+    }
+
+    fn trigraph_handler(&mut self, c: char) -> Result<(),()>{
+        if self.is_copy_mode() {
+
+            if self.quarantine.is_empty() && c == '?' {
+                self.quarantine.push(c);
+            }
+            else if self.quarantine.len() == 1 && c == '?' {
+                self.quarantine.push(c);
+            }
+            else if self.quarantine.len() == 2 && c != '?' {
+                self.quarantine.push(c);
+                self.print_error(format!("trigraphs are not allowed in C code: {}", self.quarantine).as_str());
+                self.quarantine.clear();
+                self.word.clear();
+                return Err(())
+            }
+            else {
+                self.quarantine.push(c);
+                self.handle_quarantine();
+            }
+        }
+        Ok(())
     }
 
 }
