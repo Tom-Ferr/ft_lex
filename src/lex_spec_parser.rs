@@ -70,6 +70,7 @@ pub struct LexSpecParser{
     bad_charater: bool,
     yytext_type: Option<YytextTypes>,
     quarantine: String,
+    solo_token: Option<String>,
 }
 
 //static Functions
@@ -90,6 +91,7 @@ impl LexSpecParser{
             bad_charater: false,
             yytext_type: None,
             quarantine: String::new(),
+            solo_token: None,
         }
     }
 }
@@ -227,6 +229,7 @@ impl LexSpecParser {
             }
             self.word_handler(index,'%');
             self.unset_percent();
+            self.handle_solo_tokens("%%");
         }
     }
 
@@ -250,17 +253,19 @@ impl LexSpecParser {
                 Modes::CopyMode => {if self.percent {self.unset_code_block(); return None;}}
             }
             self.word_handler(index,'}');
+            self.handle_solo_tokens("%}");
         }
         Some(())
     }
 
-    fn word_handler(&mut self, index:usize, c: char) {
+    fn word_handler(&mut self, index: usize, c: char) {
         if self.is_copy_mode() {
             if self.percent {
                 self.word.push('%');
             }
             self.handle_quarantine();
             self.word.push(c);
+            self.solo_token = None;
             return;
         }
         if self.definitions[0].is_empty() {
@@ -293,6 +298,7 @@ impl LexSpecParser {
         if self.is_copy_mode() {
             self.handle_quarantine();
             self.word.push(' ');
+            self.unset_percent();
             return;
         }
         if self.definitions[0].is_empty() && self.is_defining_word(){
@@ -300,10 +306,23 @@ impl LexSpecParser {
         }
     }
 
+    fn handle_solo_tokens(&mut self, str: &str) {
+        if self.code_block {
+            if self.word.trim().len() == 2 {
+                self.solo_token = Some(str.to_string());
+            }
+        }
+    }
+
     fn end_line_handler(&mut self){
         if self.is_copy_mode() {
             self.handle_quarantine();
             if self.word.is_empty() == false {
+                if let Some(ref token) = self.solo_token {
+                    self.print_error(format!("line can't contain only: {}", token).as_str());
+                    self.word.clear();
+                    return ;
+                }
                 self.word.push('\n');
                 self.auxiliary_definitions.push_str(&self.word);
                 self.word.clear();
