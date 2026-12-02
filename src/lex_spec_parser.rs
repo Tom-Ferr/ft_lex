@@ -62,10 +62,12 @@ pub struct LexSpecParser{
     percent: bool,
     code_block: bool,
     word: String,
-    definitions: [String; 2],
+    column1: String,
     name_dict: HashMap<String, String>,
     rules: Vec<(String,String)>,
     auxiliary_definitions: String,
+    yy_lex_variable_declarations: String,
+    subroutines: String,
     mode: Modes,
     bad_charater: bool,
     yytext_type: Option<YytextTypes>,
@@ -83,10 +85,12 @@ impl LexSpecParser{
             percent: false,
             code_block: false,
             word: String::new(),
-            definitions: [String::new(),String::new()],
+            column1: String::new(),
             name_dict: HashMap::new(),
             rules: vec!(),
             auxiliary_definitions: String::new(),
+            yy_lex_variable_declarations: String::new(),
+            subroutines: String::new(),
             mode: Modes::DefineMode,
             bad_charater: false,
             yytext_type: None,
@@ -110,7 +114,14 @@ impl LexSpecParser{
         self.section == Section::Definitions
     }
 
+    pub fn is_subroutines_section(&self) -> bool{
+        self.section == Section::Subroutines
+    }
+
     pub fn read(&mut self, target: &str) {
+        if self.is_subroutines_section() {
+            self.set_copy_mode();
+        }
         if self.is_definitions_section() && target.get(..6) == Some("%array") {
             if self.yytext_type.is_none(){
                 self.set_yytext_type(YytextTypes::Array);
@@ -217,7 +228,7 @@ impl LexSpecParser {
     /*---Handlers---*/
 
     fn percent_handler(&mut self, index: usize) {
-        if self.is_definitions_section()
+        if self.rules.is_empty()
         {
             if index == 0 {
                 self.set_percent();
@@ -234,7 +245,7 @@ impl LexSpecParser {
     }
 
     fn code_block_handler(&mut self, index: usize) -> Option<()> {
-        if self.is_definitions_section()
+        if self.rules.is_empty()
         {
             match self.mode{
                 Modes::DefineMode => {if self.percent {self.set_code_block(); return None;}}
@@ -246,7 +257,7 @@ impl LexSpecParser {
     }
 
     fn close_code_block_handler(&mut self, index: usize) -> Option<()> {
-        if self.is_definitions_section()
+        if self.rules.is_empty()
         {
             match self.mode{
                 Modes::DefineMode => {},
@@ -268,7 +279,7 @@ impl LexSpecParser {
             self.solo_token = None;
             return;
         }
-        if self.definitions[0].is_empty() {
+        if self.is_definitions_section() && self.column1.is_empty() {
 
             if index == 0 && (c.is_ascii_alphabetic() == false && c != '_') {
                 self.print_error(format!("bad character: {}", c).as_str());
@@ -281,12 +292,7 @@ impl LexSpecParser {
                 return ;
             }
         }
-        for entry in &self.definitions {
-            if entry.is_empty() {
-                self.word.push(c);
-                break;
-            }
-        }
+        self.word.push(c);
     }
 
     fn white_space_handler(&mut self, index: usize){
@@ -301,8 +307,8 @@ impl LexSpecParser {
             self.unset_percent();
             return;
         }
-        if self.definitions[0].is_empty() && self.is_defining_word(){
-            self.definitions[0] = std::mem::take(&mut self.word);
+        if self.column1.is_empty() && self.is_defining_word(){
+            self.column1 = std::mem::take(&mut self.word);
         }
     }
 
@@ -311,6 +317,39 @@ impl LexSpecParser {
             if self.word.trim().len() == 2 {
                 self.solo_token = Some(str.to_string());
             }
+        }
+    }
+
+    fn handle_name_dict(&mut self) {
+        let key = std::mem::take(&mut self.column1);
+            
+        if self.bad_charater {
+            self.unset_bad_charater();
+            self.word.clear();
+            return ;
+        }
+        
+        if key.is_empty(){
+            if self.word.is_empty(){
+                return ;
+            }
+            else {
+                self.word.clear();
+                self.print_error("incomplete name definition");
+                return ;
+            }
+        }
+        if self.word.is_empty(){
+            self.print_error("incomplete name definition");
+            return ;
+        }
+        
+        let value = std::mem::take(&mut self.word);
+        if self.name_dict.contains_key(&key) {
+            self.print_error("name defined twice");
+        } 
+        else {
+            self.name_dict.insert(key, value);
         }
     }
 
@@ -324,7 +363,11 @@ impl LexSpecParser {
                     return ;
                 }
                 self.word.push('\n');
-                self.auxiliary_definitions.push_str(&self.word);
+                match self.section {
+                    Section::Definitions => self.auxiliary_definitions.push_str(&self.word),
+                    Section::Rules => self.yy_lex_variable_declarations.push_str(&self.word),
+                    Section::Subroutines => self.subroutines.push_str(&self.word),
+                }
                 self.word.clear();
                 if self.code_block == false{
                     self.set_define_mode();
@@ -332,39 +375,11 @@ impl LexSpecParser {
             }
             return ;
         }
-        
-        let [key, mut value] = std::mem::take(&mut self.definitions);
 
-        if self.bad_charater {
-            self.unset_bad_charater();
-            self.word.clear();
-            return ;
-        }
-
-        if key.is_empty(){
-            if self.word.is_empty(){
-                return ;
-            }
-            else {
-                self.word.clear();
-                self.print_error("incomplete name definition");
-                return ;
-            }
-        }
-        if value.is_empty(){
-            if self.word.is_empty(){
-                self.print_error("incomplete name definition");
-                return ;
-            }
-            else {
-                value = std::mem::take(&mut self.word);
-            }
-        }
-        if self.name_dict.contains_key(&key) {
-            self.print_error("name defined twice");
-        } 
-        else {
-            self.name_dict.insert(key, value);
+        match self.section {
+            Section::Definitions => self.handle_name_dict(),
+            Section::Rules => println!("welcome to rules"),
+            _ => println!("welcome to subroutines"),
         }
     }
 
