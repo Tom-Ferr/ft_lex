@@ -145,14 +145,13 @@ impl LexSpecParser{
                     Delimiters::SectionDelimiter => {self.percent_handler(index)},
                     Delimiters::CodeBlockDelimiter => {if self.code_block_handler(index).is_none(){break ;}},
                     Delimiters::CodeBlockClosingDelimiter => {if self.close_code_block_handler(index).is_none(){break ;}},
-                    Delimiters::WordDelimiter => {self.word_handler(index, char)},
+                    Delimiters::WordDelimiter => {if self.word_handler(index, char).is_none(){break ;}},
                     Delimiters::WhiteSpace => self.white_space_handler(index),
-                    Delimiters::LineBreak => {},
                     Delimiters::TrigraphElement => {if let Err(_) = self.trigraph_handler(char){break ;}},
+                    Delimiters::LineBreak => self.end_line_handler(),
                 }
             }
         }
-        self.end_line_handler();
         self.increment_line();
     }
 
@@ -269,7 +268,7 @@ impl LexSpecParser {
         Some(())
     }
 
-    fn word_handler(&mut self, index: usize, c: char) {
+    fn word_handler(&mut self, index: usize, c: char) -> Option<()> {
         if self.is_copy_mode() {
             if self.percent {
                 self.word.push('%');
@@ -277,22 +276,28 @@ impl LexSpecParser {
             self.handle_quarantine();
             self.word.push(c);
             self.solo_token = None;
-            return;
+            return Some(());
         }
+        if self.percent {
+                self.print_error("unrecognized '%' directive");
+                self.unset_percent();
+                return None;
+            }
         if self.is_definitions_section() && self.column1.is_empty() {
 
             if index == 0 && (c.is_ascii_alphabetic() == false && c != '_') {
                 self.print_error(format!("bad character: {}", c).as_str());
                 self.set_bad_charater();
-                return ;
+                return Some(());
             }
             else if c.is_ascii_alphanumeric() == false && c != '_' {
                 self.print_error(format!("bad character: {}", c).as_str());
                 self.set_bad_charater();
-                return ;
+                return Some(());
             }
         }
         self.word.push(c);
+        Some(())
     }
 
     fn white_space_handler(&mut self, index: usize){
