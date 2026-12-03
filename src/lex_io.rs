@@ -16,7 +16,7 @@ pub fn read_stdin() -> io::Result<String>{
     if parser.is_definitions_section() {
         return parser.throw_error("premature EOF");
     }
-    print!("{:?}",parser.get_rules());
+    LexSpecParser::print_tree(&parser);
     Ok(buffer)
 }
 

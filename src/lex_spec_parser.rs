@@ -13,7 +13,7 @@ impl Section {
         match self {
             Section::Definitions => *self = Section::Rules,
             Section::Rules => *self = Section::Subroutines,
-            _ => *self = Section::Subroutines,
+            _ => {},
         }
     }
 }
@@ -98,6 +98,86 @@ impl LexSpecParser{
             solo_token: None,
         }
     }
+
+    pub fn print_tree(parser: &Self) {
+        println!("LEX SPECIFICATIONS");
+        
+        let definitions = parser.get_definitions().iter();
+        let rules = parser.get_rules().into_iter().skip(1);
+        let rules_len = rules.len(); 
+        let subroutines = parser.get_subroutines();
+
+        if definitions.len() > 0 {
+
+            let max_definitions = definitions.len() - 1;
+            println!("│");
+            if rules_len > 0 {
+                println!("├── Definitions:");
+            }
+            else {
+                println!("└── Definitions:");
+            }
+            for (index, (key, value)) in definitions.enumerate() {
+                if index < max_definitions{
+                    println!("│   ├── {}: {}", key, value);
+                }
+                else {
+                    if rules_len > 0 {
+                        println!("│   └── {}: {}", key, value);
+                    }
+                    else {
+                        println!("    └── {}: {}", key, value);
+                    }
+                }
+            }
+        }
+        if rules_len > 0 {
+            let rules_max = rules_len - 1;
+            if subroutines.is_empty() {
+                println!("│");
+                println!("└── Rules:");
+            }
+            else {
+                println!("│");
+                println!("│   Rules:");
+            }
+            for (index,rule) in rules.enumerate() {
+                if index < rules_max{
+                    if subroutines.is_empty() {
+                        println!("    │");
+                        println!("    ├── ERE: {}", rule.0);
+                        println!("    │   │");
+                        println!("    │   └──> ACTION: {}", rule.1);
+                    }
+                    else {
+                        println!("│   │");
+                        println!("│   ├── ERE: {}", rule.0);
+                        println!("│   │   │");
+                        println!("│   │   └──> ACTION: {}", rule.1);
+                    }
+                }
+                else {
+                    if subroutines.is_empty() {
+                        println!("    │   ");
+                        println!("    └── ERE: {}", rule.0);
+                        println!("        │");
+                        println!("        └──> ACTION: {}", rule.1);
+                    }
+                    else {
+                        println!("│   │   ");
+                        println!("│   └── ERE: {}", rule.0);
+                        println!("│       │");
+                        println!("│       └──> ACTION: {}", rule.1);
+                    }
+                }
+            }
+        }
+        if subroutines.is_empty() == false {
+            println!("│");
+            println!("└── Subroutines:");
+            println!("    └── {}", subroutines);
+        }
+    }
 }
 
 //Public Methods
@@ -106,8 +186,20 @@ impl LexSpecParser{
         self.section
     }
 
-    pub fn get_aux_def(&self) -> String{
-        self.auxiliary_definitions.clone()
+    pub fn get_aux_def(&self) -> &String{
+        &self.auxiliary_definitions
+    }
+
+    pub fn get_yy_lex_variables(&self) -> &String{
+        &self.yy_lex_variable_declarations
+    }
+
+    pub fn get_subroutines(&self) -> &String{
+        &self.subroutines
+    }
+
+    pub fn get_definitions(&self) -> &HashMap<String,String>{
+        &self.name_dict
     }
 
     pub fn get_rules(&self) -> &Vec<(String,String)>{
@@ -231,12 +323,14 @@ impl LexSpecParser {
     /*---Handlers---*/
 
     fn percent_handler(&mut self, index: usize) {
-        if self.rules.is_empty()
-        {
+        if self.is_subroutines_section() == false {
             if index == 0 {
                 self.set_percent();
                 return ;
             }
+        }
+        if self.rules.is_empty()
+        {
             match self.mode{
                 Modes::DefineMode => {if self.percent {self.next_section(); self.unset_percent(); return ;}},
                 Modes::CopyMode => {}
@@ -246,7 +340,12 @@ impl LexSpecParser {
             self.handle_solo_tokens("%%");
         }
         else {
-            self.word.push('%');
+            if self.percent {
+                self.next_section();
+                self.unset_percent();
+                return ;
+            }
+            self.word_handler(index,'%');
         }
     }
 
@@ -416,7 +515,7 @@ impl LexSpecParser {
         match self.section {
             Section::Definitions => self.handle_name_dict(),
             Section::Rules => self.handle_rules_vector(),
-            _ => println!("welcome to subroutines"),
+            _ => {},
         }
     }
 
