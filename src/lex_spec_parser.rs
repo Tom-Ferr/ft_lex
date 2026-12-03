@@ -110,6 +110,10 @@ impl LexSpecParser{
         self.auxiliary_definitions.clone()
     }
 
+    pub fn get_rules(&self) -> &Vec<(String,String)>{
+        &self.rules
+    }
+
     pub fn is_definitions_section(&self) -> bool{
         self.section == Section::Definitions
     }
@@ -146,7 +150,7 @@ impl LexSpecParser{
                     Delimiters::CodeBlockDelimiter => {if self.code_block_handler(index).is_none(){break ;}},
                     Delimiters::CodeBlockClosingDelimiter => {if self.close_code_block_handler(index).is_none(){break ;}},
                     Delimiters::WordDelimiter => {if self.word_handler(index, char).is_none(){break ;}},
-                    Delimiters::WhiteSpace => self.white_space_handler(index),
+                    Delimiters::WhiteSpace => self.white_space_handler(index, char),
                     Delimiters::TrigraphElement => {if let Err(_) = self.trigraph_handler(char){break ;}},
                     Delimiters::LineBreak => self.end_line_handler(),
                 }
@@ -241,6 +245,9 @@ impl LexSpecParser {
             self.unset_percent();
             self.handle_solo_tokens("%%");
         }
+        else {
+            self.word.push('%');
+        }
     }
 
     fn code_block_handler(&mut self, index: usize) -> Option<()> {
@@ -250,8 +257,11 @@ impl LexSpecParser {
                 Modes::DefineMode => {if self.percent {self.set_code_block(); return None;}}
                 Modes::CopyMode => {}
             }
-            self.word_handler(index,'{');
         }
+        else if self.column1.is_empty() == false {
+            self.code_block = true;
+        }
+        self.word_handler(index,'{');
         Some(())
     }
 
@@ -264,6 +274,13 @@ impl LexSpecParser {
             }
             self.word_handler(index,'}');
             self.handle_solo_tokens("%}");
+        }
+        else if self.column1.is_empty() == false {
+            self.code_block = false;
+            self.word_handler(index,'}');
+        }
+        else{
+            self.word_handler(index,'}');
         }
         Some(())
     }
@@ -300,20 +317,23 @@ impl LexSpecParser {
         Some(())
     }
 
-    fn white_space_handler(&mut self, index: usize){
+    fn white_space_handler(&mut self, index: usize, c: char){
         if index == 0{
             self.set_copy_mode();
-            self.word.push(' ');
+            self.word.push(c);
             return;
         }
         if self.is_copy_mode() {
             self.handle_quarantine();
-            self.word.push(' ');
+            self.word.push(c);
             self.unset_percent();
             return;
         }
         if self.column1.is_empty() && self.is_defining_word(){
             self.column1 = std::mem::take(&mut self.word);
+        }
+        else {
+            self.word.push(c);
         }
     }
 
@@ -358,6 +378,14 @@ impl LexSpecParser {
         }
     }
 
+    fn handle_rules_vector(&mut self) {
+
+        let rule = std::mem::take(&mut self.column1);
+        let action = std::mem::take(&mut self.word);
+
+        self.rules.push((rule, action));
+    }
+
     fn end_line_handler(&mut self){
         if self.is_copy_mode() {
             self.handle_quarantine();
@@ -380,10 +408,14 @@ impl LexSpecParser {
             }
             return ;
         }
+        if self.column1.is_empty() == false && self.code_block {
+            self.word.push('\n');
+            return ;
+        }
 
         match self.section {
             Section::Definitions => self.handle_name_dict(),
-            Section::Rules => println!("welcome to rules"),
+            Section::Rules => self.handle_rules_vector(),
             _ => println!("welcome to subroutines"),
         }
     }
@@ -415,6 +447,9 @@ impl LexSpecParser {
                 self.quarantine.push(c);
                 self.handle_quarantine();
             }
+        }
+        else {
+            self.word.push(c);
         }
         Ok(())
     }
