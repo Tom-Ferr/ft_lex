@@ -1,3 +1,5 @@
 /target
 ft_lex
 Cargo.lock
+lex.yy.cc
+a.out

@@ -73,6 +73,9 @@ pub struct LexSpecParser{
     yytext_type: Option<YytextTypes>,
     quarantine: String,
     solo_token: Option<String>,
+    parenthesis_counter: isize,
+    sqr_brackets_counter: isize,
+    crl_brackets_counter: isize,
 }
 
 //static Functions
@@ -96,6 +99,9 @@ impl LexSpecParser{
             yytext_type: None,
             quarantine: String::new(),
             solo_token: None,
+            parenthesis_counter: 0,
+            sqr_brackets_counter: 0,
+            crl_brackets_counter: 0,
         }
     }
 
@@ -103,79 +109,204 @@ impl LexSpecParser{
         println!("LEX SPECIFICATIONS");
         
         let definitions = parser.get_definitions().iter();
-        let rules = parser.get_rules().into_iter().skip(1);
-        let rules_len = rules.len(); 
+        let definitions_len = definitions.len();
+        let rules = parser.get_rules().into_iter();
+        let rules_len = rules.len();
+        let auxiliary_definitions = parser.get_aux_def();
+        let yy_lex_variable_declarations = parser.get_yy_lex_variables();
         let subroutines = parser.get_subroutines();
 
-        if definitions.len() > 0 {
+        if definitions.len() > 0 || auxiliary_definitions.is_empty() == false {
 
-            let max_definitions = definitions.len() - 1;
             println!("│");
-            if rules_len > 0 {
+            if rules_len > 0 || subroutines.is_empty() == false {
                 println!("├── Definitions:");
             }
             else {
                 println!("└── Definitions:");
             }
-            for (index, (key, value)) in definitions.enumerate() {
-                if index < max_definitions{
-                    println!("│   ├── {}: {}", key, value);
+            
+            if auxiliary_definitions.is_empty() == false && definitions.len() == 0 {
+                println!("    │");
+                println!("    └── %{{:");
+                for line in auxiliary_definitions.lines() {
+                    println!("         {}",line);
                 }
-                else {
-                    if rules_len > 0 {
-                        println!("│   └── {}: {}", key, value);
+                println!("        %}}");
+            }
+
+            if definitions_len > 0 {
+                let max_definitions = definitions_len - 1;
+                for (index, (key, value)) in definitions.enumerate() {
+                    if index < max_definitions || auxiliary_definitions.is_empty() == false{
+                        if rules_len > 0 || subroutines.is_empty() == false {
+                            println!("│   ├── {}: {}", key, value);
+                        }
+                        else {
+                            println!("    ├── {}: {}", key, value);
+                        }
                     }
                     else {
-                        println!("    └── {}: {}", key, value);
+                        if rules_len > 0 {
+                            println!("│   └── {}: {}", key, value);
+                        }
+                        else {
+                            println!("    └── {}: {}", key, value);
+                        }
                     }
+                }
+                
+                if auxiliary_definitions.is_empty() == false && (rules_len > 0 || subroutines.is_empty() == false) {
+                    println!("│   └── %{{");
+                    for line in auxiliary_definitions.lines() {
+                        println!("│                {}",line);
+                    }
+                    println!("│       %}}");
+                }
+                else if auxiliary_definitions.is_empty() == false {
+                    println!("    └── %{{");
+                    for line in auxiliary_definitions.lines() {
+                        println!("                 {}",line);
+                    }
+                    println!("        %}}");
                 }
             }
         }
-        if rules_len > 0 {
-            let rules_max = rules_len - 1;
+        if rules_len > 0 || yy_lex_variable_declarations.is_empty() == false {
             if subroutines.is_empty() {
                 println!("│");
                 println!("└── Rules:");
             }
             else {
                 println!("│");
-                println!("│   Rules:");
+                println!("├── Rules:");
             }
-            for (index,rule) in rules.enumerate() {
-                if index < rules_max{
-                    if subroutines.is_empty() {
-                        println!("    │");
-                        println!("    ├── ERE: {}", rule.0);
-                        println!("    │   │");
-                        println!("    │   └──> ACTION: {}", rule.1);
+            if yy_lex_variable_declarations.is_empty() == false {
+                if subroutines.is_empty() {
+                    println!("    │");
+                    if rules_len == 0 {
+                        println!("    └── %{{");
                     }
                     else {
-                        println!("│   │");
-                        println!("│   ├── ERE: {}", rule.0);
-                        println!("│   │   │");
-                        println!("│   │   └──> ACTION: {}", rule.1);
+                        println!("    ├── %{{");
+                    }
+                    
+                    for line in yy_lex_variable_declarations.lines() {
+                        if rules_len == 0{
+                            println!("             {}",line);
+                        }
+                        else {
+                            println!("    │        {}",line);
+                        }
+                    }
+                    if rules_len == 0{
+                        println!("        %}}");
+                    }
+                    else {
+                        println!("    │   %}}");
                     }
                 }
                 else {
-                    if subroutines.is_empty() {
-                        println!("    │   ");
-                        println!("    └── ERE: {}", rule.0);
-                        println!("        │");
-                        println!("        └──> ACTION: {}", rule.1);
+                    println!("│   │");
+                    if rules_len == 0 {
+                        println!("│   └── %{{");
                     }
                     else {
-                        println!("│   │   ");
-                        println!("│   └── ERE: {}", rule.0);
-                        println!("│       │");
-                        println!("│       └──> ACTION: {}", rule.1);
+                        println!("│   ├── %{{");
+                    }
+                    
+                    for line in yy_lex_variable_declarations.lines() {
+                        if rules_len == 0{
+                            println!("│            {}",line);
+                        }
+                        else {
+                            println!("│   │        {}",line);
+                        }
+                    }
+                    if rules_len == 0{
+                        println!("│       %}}");
+                    }
+                    else {
+                        println!("│   │   %}}");
+                    }
+                }
+            }
+            if rules_len > 0 {
+                let rules_max = rules_len - 1;
+                for (index,rule) in rules.enumerate() {
+                    if index < rules_max{
+                        if subroutines.is_empty() {
+                            println!("    │");
+                            println!("    ├── ERE: {}", rule.0);
+                            println!("    │   │");
+                            for (index, line) in rule.1.lines().enumerate(){
+                                if index == 0 {
+                                    println!("    │   └──> ACTION: {}", line);
+                                }
+                                else{
+                                    println!("    │                {}", line);
+                                }
+
+                            }
+                        }
+                        else {
+                            println!("│   │");
+                            println!("│   ├── ERE: {}", rule.0);
+                            println!("│   │   │");
+                            for (index, line) in rule.1.lines().enumerate(){
+                                if index == 0 {
+                                    println!("│   │   └──> ACTION: {}", line);
+                                }
+                                else{
+                                    println!("│   │                {}", line);
+                                }
+
+                            }
+                        }
+                    }
+                    else {
+                        if subroutines.is_empty() {
+                            println!("    │   ");
+                            println!("    └── ERE: {}", rule.0);
+                            println!("        │");
+                            for (index, line) in rule.1.lines().enumerate(){
+                                if index == 0 {
+                                    println!("        └──> ACTION: {}", line);
+                                }
+                                else{
+                                    println!("                     {}", line);
+                                }
+
+                            }
+                        }
+                        else {
+                            println!("│   │   ");
+                            println!("│   └── ERE: {}", rule.0);
+                            println!("│       │");
+                            for (index, line) in rule.1.lines().enumerate(){
+                                if index == 0 {
+                                    println!("│       └──> ACTION: {}", line);
+                                }
+                                else{
+                                    println!("│                    {}", line);
+                                }
+
+                            }
+                        }
                     }
                 }
             }
         }
+        
         if subroutines.is_empty() == false {
             println!("│");
             println!("└── Subroutines:");
-            println!("    └── {}", subroutines);
+            println!("    │");
+            println!("    └── %{{");
+            for line in subroutines.lines() {
+                println!("             {}",line);
+            }
+            println!("        %}}");
         }
     }
 }
@@ -210,8 +341,16 @@ impl LexSpecParser{
         self.section == Section::Definitions
     }
 
+    pub fn is_rules_section(&self) -> bool{
+        self.section == Section::Rules
+    }
+
     pub fn is_subroutines_section(&self) -> bool{
         self.section == Section::Subroutines
+    }
+
+    pub fn is_unclosed(&self) -> bool {
+        return self.crl_brackets_counter != 0;
     }
 
     pub fn read(&mut self, target: &str) {
@@ -350,35 +489,48 @@ impl LexSpecParser {
     }
 
     fn code_block_handler(&mut self, index: usize) -> Option<()> {
-        if self.rules.is_empty()
+        if self.rules.is_empty() && self.column1.is_empty()
         {
             match self.mode{
                 Modes::DefineMode => {if self.percent {self.set_code_block(); return None;}}
-                Modes::CopyMode => {}
+                Modes::CopyMode => {self.word_handler(index,'{');},
+            }
+            if self.is_rules_section() {
+                self.crl_brackets_counter += 1;
+                self.word_handler(index,'{');
             }
         }
-        else if self.column1.is_empty() == false {
-            self.code_block = true;
+        else if self.column1.is_empty() {
+            self.crl_brackets_counter += 1;
         }
-        self.word_handler(index,'{');
+        else {
+            self.code_block = true;
+            self.word_handler(index,'{');
+        }
         Some(())
     }
 
     fn close_code_block_handler(&mut self, index: usize) -> Option<()> {
-        if self.rules.is_empty()
+        if self.rules.is_empty() && self.column1.is_empty()
         {
             match self.mode{
                 Modes::DefineMode => {},
                 Modes::CopyMode => {if self.percent {self.unset_code_block(); return None;}}
             }
-            self.word_handler(index,'}');
-            self.handle_solo_tokens("%}");
+            if self.is_rules_section() {
+                self.crl_brackets_counter -= 1;
+                self.word_handler(index,'}');
+            }
+            else{
+                self.word_handler(index,'}');
+                self.handle_solo_tokens("%}");
+            }
         }
-        else if self.column1.is_empty() == false {
-            self.code_block = false;
-            self.word_handler(index,'}');
+        else if self.column1.is_empty() {
+            self.crl_brackets_counter -= 1;
         }
         else{
+            self.code_block = false;
             self.word_handler(index,'}');
         }
         Some(())
@@ -417,7 +569,7 @@ impl LexSpecParser {
     }
 
     fn white_space_handler(&mut self, index: usize, c: char){
-        if index == 0{
+        if index == 0 && self.rules.is_empty() && self.column1.is_empty(){
             self.set_copy_mode();
             self.word.push(c);
             return;
@@ -431,7 +583,7 @@ impl LexSpecParser {
         if self.column1.is_empty() && self.is_defining_word(){
             self.column1 = std::mem::take(&mut self.word);
         }
-        else {
+        else if self.is_defining_word() {
             self.word.push(c);
         }
     }
@@ -482,7 +634,9 @@ impl LexSpecParser {
         let rule = std::mem::take(&mut self.column1);
         let action = std::mem::take(&mut self.word);
 
-        self.rules.push((rule, action));
+        if rule.is_empty() == false {
+            self.rules.push((rule, action));
+        }
     }
 
     fn end_line_handler(&mut self){
