@@ -4,7 +4,8 @@ mod lex_io;
 use std::env;
 use std::process;
 use std::io;
-use lex_io::{read_file, read_stdin};
+use lex_io::{read_file, read_stdin, parse_stdin, parse_file};
+use lex_spec_parser::LexSpecParser;
 
 struct Args {
     verbose: bool,
@@ -60,25 +61,33 @@ Options:
 fn main() {
     let args: Args = Args::from(env::args().skip(1).collect());
     if args.files.is_empty(){
-        let buffer = read_stdin();
-        match buffer{
-            Ok(v) => println!("<stdin>:\n{}", v),
+        let parser = parse_stdin();
+        match parser{
+            Ok(p) => LexSpecParser::print_tree(&p),
             Err(e) => {if e.kind() != io::ErrorKind::Other {eprintln!("ft_lex: {}", e)}; process::exit(1)}
         }
     }
     else{
-        let mut result = String::new();
-        for file_name in args.files{
-            let buffer;
+        let mut appendice = String::new();
+        let mut parser = None;
+        for (index, file_name) in args.files.into_iter().enumerate(){
+            let mut buffer = None;
             match file_name.as_str(){
-                "-" => buffer = read_stdin(),
-                _ => buffer = read_file(&file_name)
+                "-" => if index == 0{parser = Some(parse_stdin())} else{buffer = Some(read_stdin())},
+                _ => if index == 0{parser = Some(parse_file(file_name))} else{buffer = Some(read_file(&file_name))},
             }
-            match buffer{
-                Ok(v) => result.push_str(&v),
+            if buffer.is_none(){
+                continue ;
+            }
+            match buffer.unwrap(){
+                Ok(v) => appendice.push_str(&v),
                 Err(e) => {eprintln!("ft_lex: {}", e); process::exit(1)}
             }
         }
-        println!("{}", result);
+        match parser.unwrap() {
+            Ok(mut p) if appendice.is_empty() == false => for line in appendice.lines() {p.read(&line);},
+            Err(e) => {eprintln!("ft_lex: {}", e); process::exit(1)},
+            _ => {}
+        }
     }
 }

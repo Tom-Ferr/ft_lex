@@ -127,12 +127,22 @@ impl LexSpecParser{
             }
             
             if auxiliary_definitions.is_empty() == false && definitions.len() == 0 {
-                println!("    │");
-                println!("    └── %{{:");
-                for line in auxiliary_definitions.lines() {
-                    println!("         {}",line);
+                if rules_len > 0 || yy_lex_variable_declarations.is_empty() == false || subroutines.is_empty() == false {
+                    println!("│   │");
+                    println!("│   └── %{{");
+                    for line in auxiliary_definitions.lines() {
+                        println!("│            {}",line);
+                    }
+                    println!("│       %}}");
                 }
-                println!("        %}}");
+                else {
+                    println!("    │");
+                    println!("    └── %{{");
+                    for line in auxiliary_definitions.lines() {
+                        println!("             {}",line);
+                    }
+                    println!("        %}}");
+                }
             }
 
             if definitions_len > 0 {
@@ -159,14 +169,14 @@ impl LexSpecParser{
                 if auxiliary_definitions.is_empty() == false && (rules_len > 0 || subroutines.is_empty() == false) {
                     println!("│   └── %{{");
                     for line in auxiliary_definitions.lines() {
-                        println!("│                {}",line);
+                        println!("│            {}",line);
                     }
                     println!("│       %}}");
                 }
                 else if auxiliary_definitions.is_empty() == false {
                     println!("    └── %{{");
                     for line in auxiliary_definitions.lines() {
-                        println!("                 {}",line);
+                        println!("             {}",line);
                     }
                     println!("        %}}");
                 }
@@ -390,7 +400,7 @@ impl LexSpecParser{
         self.increment_line();
     }
 
-    pub fn throw_error(&self, message: &str) -> io::Result<String>{
+    pub fn throw_error(&self, message: &str) -> io::Result<Self>{
         self.print_error(message);
         Err(io::Error::new(io::ErrorKind::Other,message))
     }
