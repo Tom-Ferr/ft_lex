@@ -27,6 +27,8 @@ pub enum Delimiters {
     WhiteSpace,
     LineBreak,
     TrigraphElement,
+    StartConditions,
+    ExclusiveStartConditions,
 }
 
 impl Delimiters {
@@ -35,8 +37,10 @@ impl Delimiters {
             '%' => Delimiters::SectionDelimiter,
             '{' => Delimiters::CodeBlockDelimiter,
             '}' => Delimiters::CodeBlockClosingDelimiter,
+            '\n'=> Delimiters::LineBreak,
             ' ' | '\t' => Delimiters::WhiteSpace,
-            '\n'  => Delimiters::LineBreak,
+            's' | 'S' => Delimiters::StartConditions,
+            'x' | 'X' => Delimiters::ExclusiveStartConditions,
             '?' | '=' | '/' | '\'' | '(' | ')' |'!' | '<' | '>' | '-' => Delimiters::TrigraphElement,
             _ => Delimiters::WordDelimiter,
         }
@@ -76,6 +80,10 @@ pub struct LexSpecParser{
     parenthesis_counter: isize,
     sqr_brackets_counter: isize,
     crl_brackets_counter: isize,
+    start_conditions: Vec<String>,
+    exclusive_start_conditions: Vec<String>,
+    start_conditions_name: Option<String>,
+    selected_start_conditions: Option<*mut Vec<String>>,
 }
 
 //static Functions
@@ -102,6 +110,10 @@ impl LexSpecParser{
             parenthesis_counter: 0,
             sqr_brackets_counter: 0,
             crl_brackets_counter: 0,
+            start_conditions: vec!(),
+            exclusive_start_conditions: vec!(),
+            start_conditions_name: None,
+            selected_start_conditions: None,
         }
     }
 
@@ -115,6 +127,8 @@ impl LexSpecParser{
         let auxiliary_definitions = parser.get_aux_def();
         let yy_lex_variable_declarations = parser.get_yy_lex_variables();
         let subroutines = parser.get_subroutines();
+        let start_conditions = parser.get_start_conditions();
+        let exclusive_start_conditions = parser.get_exclusive_start_conditions();
 
         if definitions.len() > 0 || auxiliary_definitions.is_empty() == false {
 
@@ -347,6 +361,14 @@ impl LexSpecParser{
         &self.rules
     }
 
+    pub fn get_start_conditions(&self) -> &Vec<String>{
+        &self.start_conditions
+    }
+
+    pub fn get_exclusive_start_conditions(&self) -> &Vec<String>{
+        &self.exclusive_start_conditions
+    }
+
     pub fn is_definitions_section(&self) -> bool{
         self.section == Section::Definitions
     }
@@ -387,13 +409,14 @@ impl LexSpecParser{
 
             for (index, char) in target.chars().enumerate() {
                 match Delimiters::from(char) {
-                    Delimiters::SectionDelimiter => {self.percent_handler(index)},
-                    Delimiters::CodeBlockDelimiter => {if self.code_block_handler(index).is_none(){break ;}},
-                    Delimiters::CodeBlockClosingDelimiter => {if self.close_code_block_handler(index).is_none(){break ;}},
-                    Delimiters::WordDelimiter => {if self.word_handler(index, char).is_none(){break ;}},
-                    Delimiters::WhiteSpace => self.white_space_handler(index, char),
-                    Delimiters::TrigraphElement => {if let Err(_) = self.trigraph_handler(char){break ;}},
                     Delimiters::LineBreak => self.end_line_handler(),
+                    Delimiters::SectionDelimiter => self.percent_handler(index),
+                    Delimiters::WhiteSpace => self.white_space_handler(index, char),
+                    Delimiters::WordDelimiter => {if self.word_handler(char).is_none(){break ;}},
+                    Delimiters::CodeBlockDelimiter => {if self.code_block_handler().is_none(){break ;}},
+                    Delimiters::TrigraphElement => {if let Err(_) = self.trigraph_handler(char){break ;}},
+                    Delimiters::CodeBlockClosingDelimiter => {if self.close_code_block_handler().is_none(){break ;}},
+                    Delimiters::StartConditions | Delimiters::ExclusiveStartConditions => self.start_conditions_handler(char),
                 }
             }
         }
@@ -484,7 +507,7 @@ impl LexSpecParser {
                 Modes::DefineMode => {if self.percent {self.next_section(); self.unset_percent(); return ;}},
                 Modes::CopyMode => {}
             }
-            self.word_handler(index,'%');
+            self.word_handler('%');
             self.unset_percent();
             self.handle_solo_tokens("%%");
         }
@@ -494,33 +517,33 @@ impl LexSpecParser {
                 self.unset_percent();
                 return ;
             }
-            self.word_handler(index,'%');
+            self.word_handler('%');
         }
     }
 
-    fn code_block_handler(&mut self, index: usize) -> Option<()> {
+    fn code_block_handler(&mut self) -> Option<()> {
         if self.rules.is_empty() && self.column1.is_empty()
         {
             match self.mode{
                 Modes::DefineMode => {if self.percent {self.set_code_block(); return None;}}
-                Modes::CopyMode => {self.word_handler(index,'{');},
+                Modes::CopyMode => {},
             }
             if self.is_rules_section() {
                 self.crl_brackets_counter += 1;
-                self.word_handler(index,'{');
             }
+            self.word_handler('{');
         }
         else if self.column1.is_empty() {
             self.crl_brackets_counter += 1;
         }
         else {
             self.code_block = true;
-            self.word_handler(index,'{');
+            self.word_handler('{');
         }
         Some(())
     }
 
-    fn close_code_block_handler(&mut self, index: usize) -> Option<()> {
+    fn close_code_block_handler(&mut self) -> Option<()> {
         if self.rules.is_empty() && self.column1.is_empty()
         {
             match self.mode{
@@ -529,10 +552,10 @@ impl LexSpecParser {
             }
             if self.is_rules_section() {
                 self.crl_brackets_counter -= 1;
-                self.word_handler(index,'}');
+                self.word_handler('}');
             }
             else{
-                self.word_handler(index,'}');
+                self.word_handler('}');
                 self.handle_solo_tokens("%}");
             }
         }
@@ -541,12 +564,34 @@ impl LexSpecParser {
         }
         else{
             self.code_block = false;
-            self.word_handler(index,'}');
+            self.word_handler('}');
         }
         Some(())
     }
 
-    fn word_handler(&mut self, index: usize, c: char) -> Option<()> {
+    fn check_name(&mut self, c: char) -> Result<(),()> {
+
+        let name;
+        if self.start_conditions_name.is_none() {
+            name = &self.word;
+        }
+        else {
+            name = self.start_conditions_name.as_ref().unwrap();
+        }
+        if name.is_empty() && (c.is_ascii_alphabetic() == false && c != '_') {
+            self.print_error(format!("bad character: {}", c).as_str());
+            self.set_bad_charater();
+            return Err(());
+        }
+        else if c.is_ascii_alphanumeric() == false && c != '_' {
+            self.print_error(format!("bad character: {}", c).as_str());
+            self.set_bad_charater();
+            return Err(());
+        }
+        Ok(())
+    }
+
+    fn word_handler(&mut self, c: char) -> Option<Result<(),()>> {
         if self.is_copy_mode() {
             if self.percent {
                 self.word.push('%');
@@ -554,28 +599,30 @@ impl LexSpecParser {
             self.handle_quarantine();
             self.word.push(c);
             self.solo_token = None;
-            return Some(());
+            return Some(Ok(()));
         }
         if self.percent {
                 self.print_error("unrecognized '%' directive");
                 self.unset_percent();
                 return None;
             }
-        if self.is_definitions_section() && self.column1.is_empty() {
+        if self.selected_start_conditions.is_none() == false {
+            if self.start_conditions_name.is_none() == false {
+                if let Err(..) = self.check_name(c) {
+                    return Some(Err(()));
+                }
 
-            if index == 0 && (c.is_ascii_alphabetic() == false && c != '_') {
-                self.print_error(format!("bad character: {}", c).as_str());
-                self.set_bad_charater();
-                return Some(());
+                self.start_conditions_name.as_mut().unwrap().push(c);
             }
-            else if c.is_ascii_alphanumeric() == false && c != '_' {
-                self.print_error(format!("bad character: {}", c).as_str());
-                self.set_bad_charater();
-                return Some(());
+            return Some(Ok(()));
+        }
+        if self.is_definitions_section() && self.column1.is_empty() {
+            if let Err(..) = self.check_name(c) {
+                return Some(Err(()))
             }
         }
         self.word.push(c);
-        Some(())
+        Some(Ok(()))
     }
 
     fn white_space_handler(&mut self, index: usize, c: char){
@@ -590,12 +637,42 @@ impl LexSpecParser {
             self.unset_percent();
             return;
         }
+        if self.selected_start_conditions.is_none() == false {
+            if self.start_conditions_name.is_none() {
+                self.start_conditions_name = Some(String::new());
+            }
+            else if self.start_conditions.contains(self.start_conditions_name.as_ref().unwrap()) || self.exclusive_start_conditions.contains(self.start_conditions_name.as_ref().unwrap()) {
+                self.print_error(format!("start condition {} declared twice", self.start_conditions_name.as_ref().unwrap()).as_str());
+                self.start_conditions_name.as_mut().unwrap().clear();
+            }
+            else {
+                unsafe {
+                    (*self.selected_start_conditions.unwrap()).push(self.start_conditions_name.as_ref().unwrap().to_string());
+                }
+                self.start_conditions_name.as_mut().unwrap().clear();
+            }
+            return ;
+        }
         if self.column1.is_empty() && self.is_defining_word(){
             self.column1 = std::mem::take(&mut self.word);
         }
         else if self.is_defining_word() {
             self.word.push(c);
         }
+    }
+
+    fn start_conditions_handler(&mut self, c: char) {
+        if self.percent {
+            match Delimiters::from(c) {
+                Delimiters::StartConditions => self.selected_start_conditions = Some(&mut self.start_conditions), 
+                Delimiters::ExclusiveStartConditions => self.selected_start_conditions = Some(&mut self.exclusive_start_conditions), 
+                _ => {},
+            }
+            self.unset_percent();
+            return ;
+        }
+        self.word_handler(c);
+
     }
 
     fn handle_solo_tokens(&mut self, str: &str) {
@@ -671,6 +748,24 @@ impl LexSpecParser {
             }
             return ;
         }
+        if self.selected_start_conditions.is_none() == false {
+            if self.start_conditions_name.is_none() == false {
+                if self.bad_charater {
+                    self.unset_bad_charater();
+                }
+                else if self.start_conditions.contains(self.start_conditions_name.as_ref().unwrap()) || self.exclusive_start_conditions.contains(self.start_conditions_name.as_ref().unwrap()) {
+                    self.print_error(format!("start condition {} declared twice", self.start_conditions_name.as_ref().unwrap()).as_str());
+                }
+                else {
+                    unsafe {
+                        (*self.selected_start_conditions.unwrap()).push(self.start_conditions_name.as_ref().unwrap().to_string());
+                    }
+                }
+                self.start_conditions_name = None;
+            }
+            self.selected_start_conditions = None;
+            return ;
+        }
         if self.column1.is_empty() == false && self.code_block {
             self.word.push('\n');
             return ;
@@ -712,7 +807,7 @@ impl LexSpecParser {
             }
         }
         else {
-            self.word.push(c);
+            self.word_handler(c);
         }
         Ok(())
     }
