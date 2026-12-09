@@ -29,6 +29,7 @@ pub enum Delimiters {
     TrigraphElement,
     StartConditions,
     ExclusiveStartConditions,
+    Quote,
 }
 
 impl Delimiters {
@@ -38,6 +39,7 @@ impl Delimiters {
             '{' => Delimiters::CodeBlockDelimiter,
             '}' => Delimiters::CodeBlockClosingDelimiter,
             '\n'=> Delimiters::LineBreak,
+            '\"' => Delimiters::Quote,
             ' ' | '\t' => Delimiters::WhiteSpace,
             's' | 'S' => Delimiters::StartConditions,
             'x' | 'X' => Delimiters::ExclusiveStartConditions,
@@ -84,6 +86,7 @@ pub struct LexSpecParser{
     exclusive_start_conditions: Vec<String>,
     start_conditions_name: Option<String>,
     selected_start_conditions: Option<*mut Vec<String>>,
+    is_quoting: bool,
 }
 
 //static Functions
@@ -114,6 +117,7 @@ impl LexSpecParser{
             exclusive_start_conditions: vec!(),
             start_conditions_name: None,
             selected_start_conditions: None,
+            is_quoting: false,
         }
     }
 
@@ -409,6 +413,7 @@ impl LexSpecParser{
 
             for (index, char) in target.chars().enumerate() {
                 match Delimiters::from(char) {
+                    Delimiters::Quote => self.quotes_handler(char),
                     Delimiters::LineBreak => self.end_line_handler(),
                     Delimiters::SectionDelimiter => self.percent_handler(index),
                     Delimiters::WhiteSpace => self.white_space_handler(index, char),
@@ -446,6 +451,14 @@ impl LexSpecParser {
 
     fn unset_bad_charater(&mut self){
         self.bad_charater = false;
+    }
+
+    fn set_quotes(&mut self){
+        self.is_quoting = true;
+    }
+
+    fn unset_quotes(&mut self){
+        self.is_quoting = false;
     }
 
     fn set_copy_mode(&mut self){
@@ -653,7 +666,7 @@ impl LexSpecParser {
             }
             return ;
         }
-        if self.column1.is_empty() && self.is_defining_word(){
+        if self.column1.is_empty() && self.is_defining_word() && self.is_quoting == false{
             self.column1 = std::mem::take(&mut self.word);
         }
         else if self.is_defining_word() {
@@ -673,6 +686,17 @@ impl LexSpecParser {
         }
         self.word_handler(c);
 
+    }
+
+    fn quotes_handler(&mut self, c: char) {
+        if self.section == Section::Rules {
+            if self.is_quoting {
+                self.unset_quotes()
+            }
+            else {
+                self.set_quotes()
+            }
+        }
     }
 
     fn handle_solo_tokens(&mut self, str: &str) {
