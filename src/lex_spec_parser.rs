@@ -30,11 +30,14 @@ pub enum Delimiters {
     StartConditions,
     ExclusiveStartConditions,
     Quote,
+    Escape,
+    SpecialCharacters,
 }
 
 impl Delimiters {
     fn from(c: char) -> Self {
         match c {
+            '\\' => Delimiters::Escape,
             '%' => Delimiters::SectionDelimiter,
             '{' => Delimiters::CodeBlockDelimiter,
             '}' => Delimiters::CodeBlockClosingDelimiter,
@@ -43,6 +46,7 @@ impl Delimiters {
             ' ' | '\t' => Delimiters::WhiteSpace,
             's' | 'S' => Delimiters::StartConditions,
             'x' | 'X' => Delimiters::ExclusiveStartConditions,
+            'a' | 'b' | 'f' | 'n' | 'r' | 't' |'v' => Delimiters::SpecialCharacters,
             '?' | '=' | '/' | '\'' | '(' | ')' |'!' | '<' | '>' | '-' => Delimiters::TrigraphElement,
             _ => Delimiters::WordDelimiter,
         }
@@ -87,6 +91,7 @@ pub struct LexSpecParser{
     start_conditions_name: Option<String>,
     selected_start_conditions: Option<*mut Vec<String>>,
     is_quoting: bool,
+    is_escaping: bool,
 }
 
 //static Functions
@@ -118,6 +123,7 @@ impl LexSpecParser{
             start_conditions_name: None,
             selected_start_conditions: None,
             is_quoting: false,
+            is_escaping: false,
         }
     }
 
@@ -413,10 +419,12 @@ impl LexSpecParser{
 
             for (index, char) in target.chars().enumerate() {
                 match Delimiters::from(char) {
-                    Delimiters::Quote => self.quotes_handler(char),
+                    Delimiters::Quote => self.quotes_handler(),
                     Delimiters::LineBreak => self.end_line_handler(),
+                    Delimiters::Escape => self.escape_character_handler(),
                     Delimiters::SectionDelimiter => self.percent_handler(index),
                     Delimiters::WhiteSpace => self.white_space_handler(index, char),
+                    Delimiters::SpecialCharacters => self.special_characters_handler(char),
                     Delimiters::WordDelimiter => {if self.word_handler(char).is_none(){break ;}},
                     Delimiters::CodeBlockDelimiter => {if self.code_block_handler().is_none(){break ;}},
                     Delimiters::TrigraphElement => {if let Err(_) = self.trigraph_handler(char){break ;}},
@@ -459,6 +467,14 @@ impl LexSpecParser {
 
     fn unset_quotes(&mut self){
         self.is_quoting = false;
+    }
+
+    fn set_escape(&mut self){
+        self.is_escaping = true;
+    }
+
+    fn unset_escape(&mut self){
+        self.is_escaping = false;
     }
 
     fn set_copy_mode(&mut self){
@@ -688,7 +704,7 @@ impl LexSpecParser {
 
     }
 
-    fn quotes_handler(&mut self, c: char) {
+    fn quotes_handler(&mut self) {
         if self.section == Section::Rules {
             if self.is_quoting {
                 self.unset_quotes()
@@ -697,6 +713,45 @@ impl LexSpecParser {
                 self.set_quotes()
             }
         }
+    }
+
+    fn escape_character_handler(&mut self) {
+        if self.section == Section::Rules {
+            if self.is_escaping {
+                self.unset_escape();
+                self.word_handler('\\');
+            }
+            else {
+                self.set_escape();
+            }
+        }
+    }
+
+    fn special_characters_handler(&mut self, c: char) {
+        if self.section == Section::Rules {
+            if self.is_escaping {
+                self.unset_escape();
+                let escaped = self.handle_special_character(c);
+                self.word_handler(escaped);
+            }
+            else {
+                self.word_handler(c);
+            }
+        }
+    }
+
+    fn handle_special_character(&self, c: char) -> char {
+        match c {
+            'a' => return '\x07',
+            'b' => return '\x08',
+            'f' => return '\x0C',
+            'n' => return '\n',
+            'r' => return '\r',
+            't' => return '\t',
+            'v' => return '\x0B',
+            _ => {},
+        }
+        return '\0'
     }
 
     fn handle_solo_tokens(&mut self, str: &str) {
