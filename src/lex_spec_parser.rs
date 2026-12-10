@@ -30,6 +30,7 @@ pub enum Delimiters {
     StartConditions,
     ExclusiveStartConditions,
     Quote,
+    Brackets,
 }
 
 impl Delimiters {
@@ -40,6 +41,7 @@ impl Delimiters {
             '}' => Delimiters::CodeBlockClosingDelimiter,
             '\n'=> Delimiters::LineBreak,
             '\"' => Delimiters::Quote,
+            '[' | ']' => Delimiters::Brackets,
             ' ' | '\t' => Delimiters::WhiteSpace,
             's' | 'S' => Delimiters::StartConditions,
             'x' | 'X' => Delimiters::ExclusiveStartConditions,
@@ -386,7 +388,7 @@ impl LexSpecParser{
     }
 
     pub fn is_unclosed(&self) -> bool {
-        return self.crl_brackets_counter != 0;
+        return self.crl_brackets_counter != 0 || self.sqr_brackets_counter != 0 || self.parenthesis_counter !=0;
     }
 
     pub fn read(&mut self, target: &str) {
@@ -415,6 +417,7 @@ impl LexSpecParser{
                 match Delimiters::from(char) {
                     Delimiters::Quote => self.quotes_handler(char),
                     Delimiters::LineBreak => self.end_line_handler(),
+                    Delimiters::Brackets => self.brackets_handler(char),
                     Delimiters::SectionDelimiter => self.percent_handler(index),
                     Delimiters::WhiteSpace => self.white_space_handler(index, char),
                     Delimiters::WordDelimiter => {if self.word_handler(char).is_none(){break ;}},
@@ -832,9 +835,25 @@ impl LexSpecParser {
             }
         }
         else {
+            if c == '(' {
+                self.parenthesis_counter += 1;
+            }
+            else if c == ')' {
+                self.parenthesis_counter -= 1;
+            }
             self.word_handler(c);
         }
         Ok(())
     }
+
+    fn brackets_handler(&mut self, c: char) {
+        if c == '[' {
+            self.sqr_brackets_counter += 1;
+        }
+        else {
+            self.sqr_brackets_counter -=1;
+        }
+        self.word_handler(c);
+    } 
 
 }
