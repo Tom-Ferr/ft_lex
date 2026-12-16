@@ -416,7 +416,7 @@ impl LexSpecParser{
             for (index, char) in target.chars().enumerate() {
                 match Delimiters::from(char) {
                     Delimiters::Quote => self.quotes_handler(char),
-                    Delimiters::LineBreak => self.end_line_handler(),
+                    Delimiters::LineBreak => {},
                     Delimiters::Brackets => self.brackets_handler(char),
                     Delimiters::SectionDelimiter => self.percent_handler(index),
                     Delimiters::WhiteSpace => self.white_space_handler(index, char),
@@ -428,6 +428,7 @@ impl LexSpecParser{
                 }
             }
         }
+        self.end_line_handler();
         self.increment_line();
     }
 
@@ -550,7 +551,10 @@ impl LexSpecParser {
             self.word_handler('{');
         }
         else if self.column1.is_empty() {
-            self.crl_brackets_counter += 1;
+            if self.is_copy_mode() == false{
+                self.crl_brackets_counter += 1;
+            }
+            self.word_handler('{');
         }
         else {
             self.code_block = true;
@@ -576,7 +580,10 @@ impl LexSpecParser {
             }
         }
         else if self.column1.is_empty() {
-            self.crl_brackets_counter -= 1;
+            if self.is_copy_mode() == false{
+                self.crl_brackets_counter -= 1;
+            }
+            self.word_handler('}');
         }
         else{
             self.code_block = false;
@@ -854,6 +861,6 @@ impl LexSpecParser {
             self.sqr_brackets_counter -=1;
         }
         self.word_handler(c);
-    } 
+    }
 
 }

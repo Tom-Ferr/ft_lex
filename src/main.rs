@@ -85,9 +85,9 @@ fn main() {
             }
         }
         match parser.unwrap() {
-            Ok(mut p) if appendice.is_empty() == false => for line in appendice.lines() {p.read(&line);},
-            Err(e) => {eprintln!("ft_lex: {}", e); process::exit(1)},
-            _ => {}
+            Ok(p) if appendice.is_empty() => LexSpecParser::print_tree(&p),
+            Ok(mut p) => {for line in appendice.lines() {p.read(&line);} LexSpecParser::print_tree(&p)},
+            Err(e) => {if e.kind() != io::ErrorKind::Other {eprintln!("ft_lex: {}", e)}; process::exit(1)}
         }
     }
 }
