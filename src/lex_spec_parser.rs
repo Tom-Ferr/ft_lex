@@ -372,10 +372,6 @@ impl LexSpecParser{
         std::mem::take(&mut self.exclusive_start_conditions)
     }
 
-    pub fn get_section(&self) -> Section{
-        self.section
-    }
-
     pub fn get_aux_def(&self) -> &String{
         &self.auxiliary_definitions
     }
@@ -444,8 +440,8 @@ impl LexSpecParser{
 
             for (index, char) in target.chars().enumerate() {
                 match Delimiters::from(char) {
-                    Delimiters::Quote => self.quotes_handler(char),
                     Delimiters::LineBreak => {},
+                    Delimiters::Quote => self.quotes_handler(),
                     Delimiters::Brackets => self.brackets_handler(char),
                     Delimiters::SectionDelimiter => self.percent_handler(index),
                     Delimiters::WhiteSpace => self.white_space_handler(index, char),
@@ -727,7 +723,7 @@ impl LexSpecParser {
 
     }
 
-    fn quotes_handler(&mut self, c: char) {
+    fn quotes_handler(&mut self) {
         if self.section == Section::Rules {
             if self.is_quoting {
                 self.unset_quotes()
@@ -782,10 +778,27 @@ impl LexSpecParser {
 
     fn handle_rules_vector(&mut self) {
 
-        let rule = std::mem::take(&mut self.column1);
+        let mut rule;
+        if self.column1.is_empty() {
+            rule = std::mem::take(&mut self.word);
+        }
+        else {
+            rule = std::mem::take(&mut self.column1);
+        }
         let action = std::mem::take(&mut self.word);
 
+
         if rule.is_empty() == false {
+            if rule.chars().nth(0) == Some('{') && rule.chars().nth(rule.len()-1) == Some('}') {
+                let slice = &rule[1..rule.len()-1];
+                if let Some(value) = self.name_dict.get(slice) {
+                    rule = value.to_string();
+                }
+                else {
+                    self.print_error(format!("undefined definition {}", rule).as_str());
+                    return ;
+                }
+            }
             self.rules.push((rule, action));
         }
     }
