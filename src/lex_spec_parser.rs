@@ -343,6 +343,35 @@ impl LexSpecParser{
 
 //Public Methods
 impl LexSpecParser{
+
+    pub fn take_aux_def(&mut self) -> String{
+        std::mem::take(&mut self.auxiliary_definitions)
+    }
+
+    pub fn take_yy_lex_variables(&mut self) -> String{
+        std::mem::take(&mut self.yy_lex_variable_declarations)
+    }
+
+    pub fn take_subroutines(&mut self) -> String{
+        std::mem::take(&mut self.subroutines)
+    }
+
+    pub fn take_definitions(&mut self) -> HashMap<String,String>{
+        std::mem::take(&mut self.name_dict)
+    }
+
+    pub fn take_rules(&mut self) -> Vec<(String,String)>{
+        std::mem::take(&mut self.rules)
+    }
+
+    pub fn take_start_conditions(&mut self) -> Vec<String>{
+        std::mem::take(&mut self.start_conditions)
+    }
+
+    pub fn take_exclusive_start_conditions(&mut self) -> Vec<String>{
+        std::mem::take(&mut self.exclusive_start_conditions)
+    }
+
     pub fn get_section(&self) -> Section{
         self.section
     }

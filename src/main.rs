@@ -1,11 +1,13 @@
 mod lex_spec_parser;
 mod lex_io;
+mod lex_semantic_analyser;
 
 use std::env;
 use std::process;
 use std::io;
 use lex_io::{read_file, read_stdin, parse_stdin, parse_file};
 use lex_spec_parser::LexSpecParser;
+use lex_semantic_analyser::LexSemanticAnalyser;
 
 struct Args {
     verbose: bool,
@@ -61,11 +63,13 @@ Options:
 fn main() {
     let args: Args = Args::from(env::args().skip(1).collect());
     if args.files.is_empty(){
-        let parser = parse_stdin();
+        let mut parser = parse_stdin();
         match parser{
-            Ok(p) => LexSpecParser::print_tree(&p),
+            Ok(ref p) => LexSpecParser::print_tree(&p),
             Err(e) => {if e.kind() != io::ErrorKind::Other {eprintln!("ft_lex: {}", e)}; process::exit(1)}
         }
+        let mut lex_semantic_analyser = LexSemanticAnalyser::new(parser.as_mut().unwrap());
+        lex_semantic_analyser.analyse();
     }
     else{
         let mut appendice = String::new();
